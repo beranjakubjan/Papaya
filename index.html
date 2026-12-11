@@ -1072,9 +1072,9 @@ function renderTuner(){
   $('#tG').onchange=e=>{ui.g12=+e.target.value;saveUi();T.done=[];renderTuner()};
   $('#tT').onchange=e=>{ui.tun=e.target.value;saveUi();T.done=[];renderTuner()};
   $('#tClose').onclick=closeTuner;
-  $('#tS').onclick=e=>{const b=e.target.closest('[data-s]');if(!b)return;T.idx=+b.dataset.s;T.done[T.idx]=false;T.good=0;markStr();refTone()};
+  $('#tS').onclick=e=>{const b=e.target.closest('[data-s]');if(!b)return;T.idx=+b.dataset.s;T.done[T.idx]=false;T.win=[];T.hist=[];T.ema=null;markStr();refTone()};
   $('#tRef').onclick=refTone;
-  $('#tReset').onclick=()=>{T.done=T.strs.map(()=>false);T.idx=0;markStr()};
+  $('#tReset').onclick=()=>{T.done=T.strs.map(()=>false);T.idx=0;T.win=[];T.hist=[];markStr()};
   $('#tAuto').onchange=e=>{ui.tauto=e.target.checked;saveUi()};
   $('#tMic').onclick=()=>T.on?micOff():micOn();
   markStr();
@@ -1087,27 +1087,49 @@ async function micOn(){
   const c=audio();
   try{if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw 0;T.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}
   catch(e){$('#tMsg').innerHTML=window.PAPAJA_PWA?'<b>Mikrofon není povolený.</b> V iPhonu otevři Nastavení → Safari → Mikrofon (nebo Nastavení → Soukromí → Mikrofon) a povol ho, pak zkus znovu. Zatím můžeš ladit podle sluchu: klepni na strunu.':'<b>Mikrofon tady není povolený.</b> V okně Claude ho prohlížeč blokuje – v aplikaci v telefonu funguje. Zatím laď podle sluchu: klepni na strunu a zahraje se její tón.';return}
-  T.an=c.createAnalyser();T.an.fftSize=2048;c.createMediaStreamSource(T.stream).connect(T.an);T.buf=new Float32Array(T.an.fftSize);T.on=true;$('#tMic').textContent='Vypnout mikrofon';loop()}
+  T.an=c.createAnalyser();T.an.fftSize=4096;T.an.smoothingTimeConstant=0;c.createMediaStreamSource(T.stream).connect(T.an);T.buf=new Float32Array(T.an.fftSize);T.on=true;T.win=[];T.hist=[];T.ema=null;$('#tMic').textContent='Vypnout mikrofon';loop()}
 function micOff(){T.on=false;cancelAnimationFrame(T.raf);try{T.stream&&T.stream.getTracks().forEach(t=>t.stop())}catch(e){}T.stream=null;const m=$('#tMic');if(m)m.textContent='Zapnout mikrofon'}
-function detect(b,sr){
-  let rms=0;for(const x of b)rms+=x*x;rms=Math.sqrt(rms/b.length);if(rms<.008)return -1;
-  let s=0,e=b.length-1;const th=.2;for(let i=0;i<b.length/2;i++)if(Math.abs(b[i])<th){s=i;break}for(let i=1;i<b.length/2;i++)if(Math.abs(b[b.length-i])<th){e=b.length-i;break}
-  const a=b.slice(s,e),n=a.length,c=new Float32Array(n);for(let i=0;i<n;i++)for(let j=0;j<n-i;j++)c[i]+=a[j]*a[j+i];
-  let d=0;while(d<n-1&&c[d]>c[d+1])d++;let mx=-1,mp=-1;for(let i=d;i<n;i++)if(c[i]>mx){mx=c[i];mp=i}
-  if(mp<1||mp>=n-1)return -1;const x1=c[mp-1],x2=c[mp],x3=c[mp+1],A=(x1+x3-2*x2)/2,B=(x3-x1)/2;return sr/(A?mp-B/(2*A):mp)}
+// YIN – odhad základního tónu jen v rozsahu fmin..fmax (žádné oktávové omyly)
+function yin(b,sr,fmin,fmax){
+  let rms=0;for(let i=0;i<b.length;i++)rms+=b[i]*b[i];rms=Math.sqrt(rms/b.length);if(rms<.0025)return -1;
+  const minT=Math.max(2,Math.floor(sr/fmax)),maxT=Math.min((b.length>>1)-1,Math.ceil(sr/fmin));
+  const W=b.length-maxT;if(W<64)return -1;
+  const d=new Float32Array(maxT+2);
+  for(let t=1;t<=maxT+1;t++){let s=0;for(let i=0;i<W;i++){const x=b[i]-b[i+t];s+=x*x}d[t]=s}
+  const dp=new Float32Array(maxT+2);dp[0]=1;let run=0;
+  for(let t=1;t<=maxT+1;t++){run+=d[t];dp[t]=run?d[t]*t/run:1}
+  let tau=-1;
+  for(let t=minT;t<=maxT;t++){if(dp[t]<.15){while(t+1<=maxT&&dp[t+1]<dp[t])t++;tau=t;break}}
+  if(tau<0){let mn=1,mt=-1;for(let t=minT;t<=maxT;t++)if(dp[t]<mn){mn=dp[t];mt=t}if(mn<.35)tau=mt}
+  if(tau<0)return -1;
+  const x0=dp[tau-1],x1=dp[tau],x2=dp[tau+1],den=x0+x2-2*x1;const bt=den?tau+(x0-x2)/(2*den):tau;
+  return sr/bt}
+function detect(b,sr){return yin(b,sr,60,1100)}
 let lastT=0;
-function loop(t){if(!T.on)return;T.raf=requestAnimationFrame(loop);if(t-lastT<45)return;lastT=t;
-  T.an.getFloatTimeDomainData(T.buf);const f=detect(T.buf,T.ctx.sampleRate);const g=$('#tGa');if(!g)return;
-  if(f<30||f>1400){T.hist=[];T.good=0;return}
+function loop(t){if(!T.on)return;T.raf=requestAnimationFrame(loop);if(t-lastT<50)return;lastT=t;
+  const g=$('#tGa');if(!g)return;
+  T.an.getFloatTimeDomainData(T.buf);const sr=T.ctx.sampleRate;
+  const tg=T.strs[T.idx].m,tf=hz(tg);
+  let f=yin(T.buf,sr,tf/1.42,tf*1.42),wide=false;
+  if(f<0){f=yin(T.buf,sr,60,1100);wide=true}
+  if(f<0){T.miss=(T.miss||0)+1;if(T.miss>10){T.hist=[];T.win=[];T.ema=null;g.classList.remove('in')}return}
+  T.miss=0;
+  const near=69+12*Math.log2(f/440),nr=Math.round(near);
+  if(wide){T.hist=[];T.win=[];T.ema=null;g.classList.remove('in');
+    $('#tN').style.transform=`rotate(${Math.max(-60,Math.min(60,(near-nr)*120))}deg)`;
+    $('#tNt').textContent=nName(nr);$('#tHz').textContent=f.toFixed(1)+' Hz · cíl '+tf.toFixed(1)+' Hz';
+    $('#tCt').textContent='slyším '+nName(nr)+' – zahraj strunu '+nName(tg);return}
   T.hist.push(f);if(T.hist.length>5)T.hist.shift();const fm=[...T.hist].sort((a,b)=>a-b)[T.hist.length>>1];
-  const tg=T.strs[T.idx].m,cents=1200*Math.log2(fm/hz(tg));
-  const near=69+12*Math.log2(fm/440),nr=Math.round(near);
-  const show=Math.abs(cents)>300?(near-nr)*100:cents;
-  $('#tN').style.transform=`rotate(${Math.max(-60,Math.min(60,show*1.2))}deg)`;
-  $('#tNt').textContent=nName(nr);$('#tHz').textContent=fm.toFixed(1)+' Hz · cíl '+hz(tg).toFixed(1)+' Hz';
-  const inTune=Math.abs(cents)<5;g.classList.toggle('in',inTune);
-  $('#tCt').textContent=Math.abs(cents)>300?'jiná struna než '+nName(tg):inTune?'naladěno':(cents>0?'povol ↓ ':'přitáhni ↑ ')+Math.abs(cents).toFixed(0)+' centů';
-  if(inTune&&!T.done[T.idx]){if(++T.good>14){T.done[T.idx]=true;T.good=0;if(ui.tauto!==false){const nx=T.done.findIndex(x=>!x);if(nx>=0)T.idx=nx;else{$('#tMsg').innerHTML='<b>Hotovo – všechny struny jsou naladěné.</b>'}}markStr()}}else if(!inTune)T.good=0}
+  const cents=1200*Math.log2(fm/tf);T.ema=T.ema==null?cents:T.ema*.55+cents*.45;
+  $('#tN').style.transform=`rotate(${Math.max(-60,Math.min(60,T.ema*1.2))}deg)`;
+  $('#tNt').textContent=nName(tg);$('#tHz').textContent=fm.toFixed(1)+' Hz · cíl '+tf.toFixed(1)+' Hz';
+  const inTune=Math.abs(cents)<6;g.classList.toggle('in',inTune);
+  $('#tCt').textContent=inTune?'naladěno':(cents>0?'povol ↓ ':'přitáhni ↑ ')+Math.abs(cents).toFixed(0)+' centů';
+  T.win.push(inTune);if(T.win.length>12)T.win.shift();
+  if(!T.done[T.idx]&&inTune&&T.win.length>=10&&T.win.filter(Boolean).length>=9){
+    T.done[T.idx]=true;T.win=[];T.hist=[];T.ema=null;
+    if(ui.tauto!==false){const nx=T.done.findIndex(x=>!x);if(nx>=0)T.idx=nx;else $('#tMsg').innerHTML='<b>Hotovo – všechny struny jsou naladěné.</b>'}
+    markStr()}}
 function openTuner(){stopScroll();tunerOn=true;$('#bar').style.display='none';$('#sbar').style.display='none';$('#bTuner').classList.add('on');$('#side').classList.remove('open');renderTuner();$('#pane').scrollTop=0}
 function closeTuner(){micOff();tunerOn=false;$('#bar').style.display='';$('#sbar').style.display='';$('#bTuner').classList.remove('on');renderSong()}
 $('#bTuner').onclick=()=>tunerOn?closeTuner():openTuner();
