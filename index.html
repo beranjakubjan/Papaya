@@ -307,9 +307,9 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .bt.on{background:var(--pap);color:#fff}
 </style>
 <style>
-.side{padding-top:env(safe-area-inset-top);padding-left:env(safe-area-inset-left)}
+.side{padding-top:calc(env(safe-area-inset-top) + 10px);padding-left:env(safe-area-inset-left)}
 .sfoot{padding-bottom:max(14px,env(safe-area-inset-bottom))!important}
-.bar{padding-top:max(8px,env(safe-area-inset-top))!important;padding-right:max(12px,env(safe-area-inset-right))!important}
+.bar{padding-top:calc(env(safe-area-inset-top) + 16px)!important;padding-right:max(12px,env(safe-area-inset-right))!important}
 .scroll-bar{padding-bottom:max(8px,env(safe-area-inset-bottom))!important}
 .pane{overscroll-behavior:contain}
 body{-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
