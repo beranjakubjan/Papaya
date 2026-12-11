@@ -1113,6 +1113,19 @@ $('#bTuner').onclick=()=>tunerOn?closeTuner():openTuner();
 renderList();renderSong();
 }
 </script>
-<script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));</script>
+<script>
+(function(){
+  const el=document.getElementById('sync');
+  const mark=t=>{let b=document.getElementById('offl');if(!b){b=document.createElement('div');b.id='offl';b.style.cssText='font-size:12px;padding:0 16px 6px;color:#9fb8ae';el.after(b)}b.textContent=t};
+  if(!('serviceWorker' in navigator)){mark('Offline režim tu není dostupný');return}
+  mark('Stahuji aplikaci pro offline…');
+  navigator.serviceWorker.register('sw.js').then(reg=>{
+    const ok=()=>caches.keys().then(k=>{if(k.some(x=>x.startsWith('papaya-')))mark('Offline připraveno ✓')});
+    if(reg.active)ok();
+    navigator.serviceWorker.addEventListener('message',e=>{if(e.data==='papaya-ready')mark('Offline připraveno ✓')});
+    navigator.serviceWorker.ready.then(ok);
+  }).catch(e=>mark('Offline se nepodařilo připravit – otevři aplikaci znovu s internetem'));
+})();
+</script>
 </body>
 </html>
