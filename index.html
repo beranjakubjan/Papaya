@@ -507,7 +507,94 @@ const M = (() => {
     if (cE && cA) return fE <= fA ? cE : cA;
     return cE || cA || mk(A_SH[''], fA);
   }
-  return { info, shape, quality,
+  /* --- doplnění akordů do slok a refrénů bez akordů --- */
+  const VOW = /[aeiouyáéíóúůýěAEIOUYÁÉÍÓÚŮÝĚäöüÄÖÜ]/;
+  const LET = /[A-Za-zÀ-žĚŠČŘŽÝÁÍÉÚŮŤĎŇěščřžýáíéúůťďň']/;
+  // začátky slabik (index znaku, kde začíná samohlásková skupina)
+  function sylStarts(t) {
+    const out = [];
+    for (let i = 0; i < t.length; i++) {
+      if (VOW.test(t[i]) && !(i > 0 && VOW.test(t[i - 1]) && LET.test(t[i - 1]))) out.push(i);
+      // slabičné r/l bez samohlásky ve slově (krk, vlk)
+    }
+    return out;
+  }
+  function parseLine(line) { // -> {text, chords:[{pos, ch}]}
+    const parts = String(line).split(/\[([^\]]*)\]/); let text = parts[0]; const chords = [];
+    for (let k = 1; k < parts.length; k += 2) { chords.push({ pos: text.length, ch: parts[k] }); text += parts[k + 1]; }
+    return { text, chords };
+  }
+  function wordStart(t, i) { while (i > 0 && LET.test(t[i - 1])) i--; return i; }
+  function onset(t, v) { // před samohláskou vezmi jednu souhlásku, pokud je ve stejném slově
+    if (v > 0 && LET.test(t[v - 1]) && !VOW.test(t[v - 1])) { const ws = wordStart(t, v); return Math.max(ws, v - 1); }
+    return v;
+  }
+  function mapLine(tpl, target) {
+    const T = parseLine(tpl); if (!T.chords.length || !target.trim()) return null;
+    const lab = LAB.exec(target); let pre = '', tt = target;
+    if (lab) { pre = lab[0]; tt = target.slice(lab[0].length); }
+    const tl = LAB.exec(T.text); let off = tl ? tl[0].length : 0;
+    const src = T.text.slice(off), sS = sylStarts(src), tS = sylStarts(tt);
+    if (!tS.length) return null;
+    const ins = [];
+    for (const c of T.chords) {
+      const p = Math.max(0, c.pos - off);
+      if (p >= src.replace(/\s+$/, '').length) { ins.push([tt.replace(/\s+$/, '').length, c.ch, true]); continue; }
+      let s = sS.filter(x => x < p + (VOW.test(src[p] || '') ? 1 : 0)).length; // index slabiky, na které akord leží
+      const atWord = p === 0 || !LET.test(src[p - 1] || ' ');
+      let si = sS.length ? Math.round(s * tS.length / sS.length) : s;
+      // akord stojí na slabice: vezmi tu, ve které leží znak p
+      si = Math.max(0, Math.min(tS.length - 1, sS.length === tS.length ? Math.min(s, tS.length - 1) : si));
+      const sIdx = sS.findIndex(x => x >= p); const own = sIdx < 0 ? sS.length - 1 : sIdx;
+      si = Math.max(0, Math.min(tS.length - 1, sS.length === tS.length ? own : Math.round(own * (tS.length - 1) / Math.max(1, sS.length - 1))));
+      let pos = atWord ? wordStart(tt, tS[si]) : onset(tt, tS[si]);
+      ins.push([pos, c.ch, false]);
+    }
+    let out = tt, last = -1;
+    ins.sort((a, b) => a[0] - b[0]);
+    for (let k = ins.length - 1; k >= 0; k--) {
+      let [pos, ch, end] = ins[k];
+      if (end) { out = out.replace(/\s+$/, '') + ' [' + ch + ']'; continue; }
+      out = out.slice(0, pos) + '[' + ch + ']' + out.slice(pos);
+    }
+    return pre + out;
+  }
+  const hasCh = l => /\[[^\]]+\]/.test(l);
+  const norm = s => String(s).replace(/\[[^\]]*\]/g, '').replace(LAB, '').toLowerCase().replace(/[^a-zà-ž0-9]+/g, ' ').trim();
+  function fillChords(body) {
+    const blocks = String(body).replace(/\r/g, '').split(/\n\s*\n/);
+    const info = blocks.map(b => {
+      const lines = b.split('\n'); const f = LAB.exec(lines[0]);
+      const ref = !!(f && /^(R|Ref|Rec)/i.test(f[1]));
+      const lyr = lines.filter(l => l.replace(/\[[^\]]*\]/g, '').replace(LAB, '').trim());
+      return { lines, ref, chorded: lines.some(hasCh), lyr: lyr.length, text: norm(b) };
+    });
+    const tplOf = ref => info.find(x => x.ref === ref && x.chorded && x.lyr >= 2);
+    let verses = 0, refs = 0;
+    const out = info.map((b, i) => {
+      if (b.chorded || b.lyr < 2) return blocks[i];
+      // stejný text s akordy jinde (např. refrén bez označení)?
+      let tpl = info.find(x => x.chorded && x.lyr >= 2 && x.text && x.text === b.text);
+      if (!tpl) tpl = tplOf(b.ref) || (b.ref ? null : null);
+      if (!tpl) return blocks[i];
+      const tl = tpl.lines.filter(l => parseLine(l).text.replace(LAB, '').trim());
+      const tLyr = tl.filter(l => hasCh(l));
+      if (!tLyr.length) return blocks[i];
+      let li = 0, changed = false;
+      const res = b.lines.map(l => {
+        const plain = l.replace(LAB, '').trim();
+        if (!plain) return l;
+        const tline = tl[li % tl.length]; li++;
+        const m = hasCh(tline) ? mapLine(tline, l) : null;
+        if (m) { changed = true; return m; }
+        return l;
+      });
+      if (changed) { b.ref ? refs++ : verses++; }
+      return res.join('\n');
+    });
+    return { body: out.join('\n\n'), verses, refs };
+  }
+  return { info, shape, quality, fillChords, mapLine,
     chord, all, toInline, toOver, toChordPro, isChordLine, keyOf, firstChord, diff, guessNt, LAB, CZ, INT };
 })();
 if (typeof module !== 'undefined') module.exports = M;
@@ -784,6 +871,7 @@ function renderSong(keep){
   if(s.notes)h+=`<div class="note"><p>${esc(s.notes)}</p></div>`;
   if(ui.diag&&!isWait(s)){const seen=new Set();const L=[];String(s.body).replace(/\[([^\]]*)\]/g,(_,c)=>{c.split(/\s+/).forEach(x=>{if(!x||!M.info(x,0,s.nt||'cz'))return;const n=M.all(x,s.tr||0,s.nt||'cz',ui.nt).replace(/^\(|\)$/g,'');if(!seen.has(n)){seen.add(n);L.push([n,x])}})});
     if(L.length)h+=`<div class="dgs">${L.map(([n,x])=>`<div class="dg">${diag(M.shape(x,s.tr||0,s.nt||'cz'))}${esc(n)}</div>`).join('')}</div>`}
+  if(!isWait(s)){const fc=M.fillChords(s.body);if(fc.verses+fc.refs)h+=`<div class="note" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span style="flex:1;min-width:200px">${fc.verses?fc.verses+(fc.verses===1?' sloka':fc.verses<5?' sloky':' slok'):''}${fc.verses&&fc.refs?' a ':''}${fc.refs?fc.refs+(fc.refs===1?' refrén':fc.refs<5?' refrény':' refrénů'):''} bez akordů.</span><button class="b-pap" data-act="fill">Doplnit akordy</button></div>`}
   if(isWait(s)){
     const q=encodeURIComponent('akordy '+(s.title||'')+' '+(s.artist||''));
     const left=[...S.songs.values()].filter(isWait).length;
@@ -844,6 +932,7 @@ $('#bMore').onclick=e=>{e.stopPropagation();if(menu.classList.contains('show')){
   ${window.PAPAJA_PWA?'<button class="mi" data-m="acc"><span>Účet a synchronizace</span></button>':''}
   ${s?`<div class="mh">Písnička</div>
   <button class="mi" data-m="played"><span>Označit jako zahranou</span><span class="r">${s.plays||0}×</span></button>
+  <button class="mi" data-m="fill"><span>Doplnit akordy</span></button>
   <button class="mi" data-m="bake" ${s.tr?'':'disabled style="opacity:.4"'}><span>Zapsat transpozici natrvalo</span></button>
   <button class="mi" data-m="dup"><span>Duplikovat (vlastní verze)</span></button>
   <button class="mi" data-m="cpt"><span>Kopírovat text s akordy</span></button>
@@ -864,11 +953,21 @@ menu.addEventListener('click',async e=>{
   if(m==='nt'){ui.nt=ui.nt==='cz'?'int':'cz';saveUi();renderSong(true);renderList()}
   if(m==='fs'){try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch(x){toast('Celá obrazovka tu není dostupná')}}
   if(!s)return;
+  if(m==='fill'){fillSong();return}
   if(m==='played'){markPlayed(s);toast('Zapsáno')}
   if(m==='bake'&&s.tr){const body=String(s.body).replace(/\[([^\]]*)\]/g,(_,c)=>'['+M.all(c,s.tr,s.nt||'cz',ui.nt)+']');const key=s.key?M.keyOf(s.key,s.tr,s.nt||'cz',ui.nt):s.key;saveSong(Object.assign({},s,{body,key,tr:0,nt:ui.nt}));renderSong(true);toast('Transpozice zapsána do textu')}
   if(m==='dup'){const n=Object.assign({},s,{id:'s'+uid(),title:s.title+' (moje verze)',created:Date.now(),plays:0});saveSong(n);open(n.id);toast('Vytvořena kopie')}
   if(m==='cpt'||m==='cpp'){const t=m==='cpt'?(s.title+' – '+s.artist+'\n\n'+M.toOver(s.body,s.tr||0,s.nt||'cz',ui.nt)):M.toChordPro(s,s.tr||0,ui.nt);try{await navigator.clipboard.writeText(t);toast('Zkopírováno do schránky')}catch(x){openDlg(`<h3>Zkopíruj ručně</h3><textarea style="width:100%;height:50vh;font:14px ui-monospace,monospace">${esc(t)}</textarea><div class="acts2"><button class="b-ghost" data-c="no">Zavřít</button></div>`);dlg.querySelector('[data-c=no]').onclick=closeDlg}}
 });
+function fillSong(){
+  const s=cur();if(!s||isWait(s))return;const before=s.body;const r=M.fillChords(before);
+  if(!(r.verses+r.refs)){toast('Nenašel jsem sloku ani refrén, kam doplnit akordy – chybí vzor s akordy.');return}
+  saveSong(Object.assign({},s,{body:r.body}));renderSong(true);
+  openDlg(`<h3>Akordy doplněny</h3><p>Doplnil jsem akordy: ${[r.verses?r.verses+(r.verses===1?' sloka':r.verses<5?' sloky':' slok'):'',r.refs?r.refs+(r.refs===1?' refrén':r.refs<5?' refrény':' refrénů'):''].filter(Boolean).join(' a ')} – podle vzoru s akordy, na stejné slabiky. Zkontroluj je; v editoru je můžeš doladit.</p><div class="acts2"><button class="b-ghost" data-c="undo">Vrátit zpět</button><button class="b-ghost" data-c="ed">Upravit</button><button class="b-pap" data-c="no">Hotovo</button></div>`);
+  dlg.querySelector('[data-c=no]').onclick=closeDlg;
+  dlg.querySelector('[data-c=undo]').onclick=()=>{const c=cur();closeDlg();if(c){saveSong(Object.assign({},c,{body:before}));renderSong(true);toast('Vráceno')}};
+  dlg.querySelector('[data-c=ed]').onclick=()=>{closeDlg();const c=cur();c&&editor(c,false)};
+}
 function markPlayed(s){saveSong(Object.assign({},s,{plays:(s.plays||0)+1,lastPlayed:Date.now()}));if(S.cur===s.id)renderSong(true)}
 
 $('#bPl').onclick=e=>{e.stopPropagation();if(menu.classList.contains('show')){hideMenu();return}const s=cur();if(!s)return;
@@ -1043,7 +1142,7 @@ $('#sheet').addEventListener('click',e=>{
   const c=e.target.closest('.ch');const s=cur();
   if(c&&c.textContent.trim()&&s&&!tunerOn){e.stopPropagation();const name=c.textContent.trim();const sh=M.shape(name.split(/\s+/)[0],0,ui.nt);
     showMenu(c,`<div class="dg" style="display:flex;align-items:center;gap:12px;padding:6px 10px"><div style="transform:scale(1.35);transform-origin:left center;margin-right:26px">${diag(sh)}</div><span style="font-size:22px">${esc(name)}</span></div>`);menu.style.width='220px';return}
-  const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;if(k==='imp')editor(null,true);if(k==='new')editor(null,false);if(k==='tuner')openTuner();if(k==='lib'){e.stopPropagation();$('#side').classList.add('open')}if(k==='paste'){const s=cur();s&&editor(s,true)}if(k==='skip'){const n=nextWait(S.cur);n?open(n.id):toast('Žádná další čekající písnička')}});
+  const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;if(k==='imp')editor(null,true);if(k==='new')editor(null,false);if(k==='tuner')openTuner();if(k==='fill'){fillSong();return}if(k==='lib'){e.stopPropagation();$('#side').classList.add('open')}if(k==='paste'){const s=cur();s&&editor(s,true)}if(k==='skip'){const n=nextWait(S.cur);n?open(n.id):toast('Žádná další čekající písnička')}});
 /* ---- ladička ---- */
 let tunerOn=false;
 const TUN={std:['Standard',[40,45,50,55,59,64]],dropD:['Drop D',[38,45,50,55,59,64]],half:['O půltón níž (Eb)',[39,44,49,54,58,63]],full:['O celý tón níž (D)',[38,43,48,53,57,62]],dadgad:['DADGAD',[38,45,50,55,57,62]],openG:['Open G',[38,43,50,55,59,62]],openD:['Open D',[38,45,50,54,57,62]],openE:['Open E',[40,47,52,56,59,64]],dropC:['Drop C',[36,43,48,53,57,62]]};
