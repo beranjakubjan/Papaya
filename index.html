@@ -31,14 +31,6 @@ button{cursor:pointer;border:0;background:none}
 svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
-<style>
-.side{padding-top:env(safe-area-inset-top);padding-left:env(safe-area-inset-left)}
-.sfoot{padding-bottom:max(14px,env(safe-area-inset-bottom))}
-.bar{padding-top:max(8px,env(safe-area-inset-top));padding-right:max(12px,env(safe-area-inset-right))}
-.scroll-bar{padding-bottom:max(8px,env(safe-area-inset-bottom))}
-.pane{overscroll-behavior:contain}
-body{-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
-</style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -197,6 +189,7 @@ body{-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
 .welcome p{color:var(--mute);margin:0 0 18px}
 .welcome .acts{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
 .welcome .acts button{height:46px;padding:0 18px;border-radius:11px;font-weight:700}
+.mlib{display:none}@media(max-width:760px){.mlib{display:inline-block;width:100%}}
 .welcome .acts .b-ghost{background:var(--line);color:var(--ink)}
 .stats{display:flex;gap:26px;justify-content:center;margin:22px 0 0;color:var(--mute);font-size:14px}
 .stats b{display:block;font-size:28px;color:var(--ink);font-weight:800}
@@ -312,6 +305,14 @@ body{-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
 .tn-msg b{color:var(--ink)}
 .bt{display:flex;align-items:center;gap:6px;margin-left:auto;padding:6px 10px;border-radius:9px;color:var(--sink);font-weight:700;font-size:13px;background:#ffffff12;min-height:36px}
 .bt.on{background:var(--pap);color:#fff}
+</style>
+<style>
+.side{padding-top:env(safe-area-inset-top);padding-left:env(safe-area-inset-left)}
+.sfoot{padding-bottom:max(14px,env(safe-area-inset-bottom))!important}
+.bar{padding-top:max(8px,env(safe-area-inset-top))!important;padding-right:max(12px,env(safe-area-inset-right))!important}
+.scroll-bar{padding-bottom:max(8px,env(safe-area-inset-bottom))!important}
+.pane{overscroll-behavior:contain}
+body{-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
 </style>
 <div class="scrim" id="scrim"><div class="dlg" id="dlg"></div></div>
 <div class="menu" id="menu"></div>
@@ -767,7 +768,7 @@ function welcome(){
   const n=S.songs.size,w=[...S.songs.values()].filter(isWait).length,pl=S.pls.size;
   return `<div class="welcome"><svg viewBox="0 0 200 150" width="210" aria-hidden="true"><ellipse cx="100" cy="140" rx="70" ry="7" fill="#00000014"/><path d="M100 8c40 0 66 36 66 70s-28 58-66 58-66-24-66-58S60 8 100 8z" fill="#5f9e45"/><path d="M100 18c33 0 55 31 55 60s-23 49-55 49-55-20-55-49 22-60 55-60z" fill="#f2622e"/><path d="M100 30c27 0 44 26 44 48s-18 39-44 39-44-15-44-39 17-48 44-48z" fill="#ff8a4f"/><ellipse cx="100" cy="82" rx="17" ry="30" fill="#ffc29b"/><g fill="#1b1512">${[[94,62],[106,68],[95,78],[107,85],[96,95],[105,102],[100,72],[99,89]].map(([x,y])=>`<ellipse cx="${x}" cy="${y}" rx="3.4" ry="4.2"/>`).join('')}</g><path d="M70 36c10-10 22-14 30-14" stroke="#fff6" stroke-width="5" fill="none" stroke-linecap="round"/></svg>
   <h2>Tvůj zpěvník Papaya</h2><p>Vyber písničku vlevo, nebo přidej novou. Text z webu stačí zkopírovat a vložit přes Import – akordy nad řádky se převedou samy.</p>
-  <div class="acts"><button class="b-pap" data-act="imp">Import z webu</button><button class="b-ghost" data-act="new">Napsat novou</button><button class="b-ghost" data-act="tuner">Ladička</button></div>
+  <div class="acts"><button class="b-pap mlib" data-act="lib">Otevřít knihovnu (${n})</button><button class="b-pap" data-act="imp">Import z webu</button><button class="b-ghost" data-act="new">Napsat novou</button><button class="b-ghost" data-act="tuner">Ladička</button></div>
   <div class="stats"><span><b>${n}</b>písniček</span><span><b>${w}</b>čeká na text</span><span><b>${pl}</b>playlistů</span></div></div>`;
 }
 function renderSong(keep){
@@ -1042,7 +1043,7 @@ $('#sheet').addEventListener('click',e=>{
   const c=e.target.closest('.ch');const s=cur();
   if(c&&c.textContent.trim()&&s&&!tunerOn){e.stopPropagation();const name=c.textContent.trim();const sh=M.shape(name.split(/\s+/)[0],0,ui.nt);
     showMenu(c,`<div class="dg" style="display:flex;align-items:center;gap:12px;padding:6px 10px"><div style="transform:scale(1.35);transform-origin:left center;margin-right:26px">${diag(sh)}</div><span style="font-size:22px">${esc(name)}</span></div>`);menu.style.width='220px';return}
-  const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;if(k==='imp')editor(null,true);if(k==='new')editor(null,false);if(k==='tuner')openTuner();if(k==='paste'){const s=cur();s&&editor(s,true)}if(k==='skip'){const n=nextWait(S.cur);n?open(n.id):toast('Žádná další čekající písnička')}});
+  const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;if(k==='imp')editor(null,true);if(k==='new')editor(null,false);if(k==='tuner')openTuner();if(k==='lib'){e.stopPropagation();$('#side').classList.add('open')}if(k==='paste'){const s=cur();s&&editor(s,true)}if(k==='skip'){const n=nextWait(S.cur);n?open(n.id):toast('Žádná další čekající písnička')}});
 /* ---- ladička ---- */
 let tunerOn=false;
 const TUN={std:['Standard',[40,45,50,55,59,64]],dropD:['Drop D',[38,45,50,55,59,64]],half:['O půltón níž (Eb)',[39,44,49,54,58,63]],full:['O celý tón níž (D)',[38,43,48,53,57,62]],dadgad:['DADGAD',[38,45,50,55,57,62]],openG:['Open G',[38,43,50,55,59,62]],openD:['Open D',[38,45,50,54,57,62]],openE:['Open E',[40,47,52,56,59,64]],dropC:['Drop C',[36,43,48,53,57,62]]};
