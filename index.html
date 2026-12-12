@@ -846,7 +846,7 @@ function onPaste(e){
   if(body.length<20||!hasInl(body)){toast('V tom, co jsi vložil, jsem nenašel akordy – otevírám editor.');editor(Object.assign({},s,{body:body}),false);return}
   const nt=M.guessNt(body);const out=Object.assign({},s,{body,nt});
   if(out.target){const k=out.key||M.firstChord(body);if(k)out.tr=M.diff(k,nt,out.target,nt)}
-  saveSong(out);
+  saveSong(out);setTimeout(autoDur,1500);
   const nx=nextWait(s.id);
   toast('„'+s.title+'“ uloženo'+(nx?' → další: '+nx.title:' – všechno hotovo!'));
   if(nx)setTimeout(()=>open(nx.id),700);else renderSong();
@@ -867,7 +867,7 @@ function renderSong(keep){
   if(!s){sh.innerHTML=welcome();updBar();return}
   const k=shownKey(s);
   const tk=s.target?M.keyOf(s.target,0,s.nt||'cz',ui.nt):'';
-  let h=`<div class="sh"><h1>${esc(s.title||'Bez názvu')}</h1><div class="meta"><b>${esc(s.artist||'')}</b>${k?`<span class="pill or">Tónina ${esc(k)}</span>`:''}${s.capo?`<span class="pill">${esc(capoTxt(s))}</span>`:''}${s.tr?`<span class="pill">transponováno ${s.tr>0?'+':''}${s.tr}</span>`:''}<span>${s.plays?'zahráno '+s.plays+'×':'zatím nehráno'}</span></div></div>`;
+  let h=`<div class="sh"><h1>${esc(s.title||'Bez názvu')}</h1><div class="meta"><b>${esc(s.artist||'')}</b>${k?`<span class="pill or">Tónina ${esc(k)}</span>`:''}${s.capo?`<span class="pill">${esc(capoTxt(s))}</span>`:''}${s.tr?`<span class="pill">transponováno ${s.tr>0?'+':''}${s.tr}</span>`:''}${s.dur?`<span title="${s.durSrc==='auto'?'délka podle Apple Music':''}">${mmss(s.dur)}${s.durSrc==='auto'?' ♪':''}</span>`:''}<span>${s.plays?'zahráno '+s.plays+'×':'zatím nehráno'}</span></div></div>`;
   if(s.notes)h+=`<div class="note"><p>${esc(s.notes)}</p></div>`;
   if(ui.diag&&!isWait(s)){const seen=new Set();const L=[];String(s.body).replace(/\[([^\]]*)\]/g,(_,c)=>{c.split(/\s+/).forEach(x=>{if(!x||!M.info(x,0,s.nt||'cz'))return;const n=M.all(x,s.tr||0,s.nt||'cz',ui.nt).replace(/^\(|\)$/g,'');if(!seen.has(n)){seen.add(n);L.push([n,x])}})});
     if(L.length)h+=`<div class="dgs">${L.map(([n,x])=>`<div class="dg">${diag(M.shape(x,s.tr||0,s.nt||'cz'))}${esc(n)}</div>`).join('')}</div>`}
@@ -1018,11 +1018,11 @@ function editor(s,isImport){
     if(!title){$('#eT').focus();toast('Doplň název');return}
     const d=$('#eD').value.trim().split(':');const dur=Math.max(20,Math.min(1800,d.length>1?(+d[0]||0)*60+(+d[1]||0):(+d[0]||180)));
     const nt=body?M.guessNt(body):(s.nt||ui.nt);
-    const out=Object.assign({},s,{title,artist:$('#eA').value.trim(),key:$('#eK').value.trim(),target:$('#eG').value.trim(),capo:+$('#eC').value,dur,body,nt});
+    const durCh=dur!==(s.dur||180);const out=Object.assign({},s,{title,artist:$('#eA').value.trim(),key:$('#eK').value.trim(),target:$('#eG').value.trim(),capo:+$('#eC').value,dur:durCh?dur:s.dur,body,nt});if(durCh)out.durSrc='user';if(out.title!==s.title||out.artist!==s.artist){if(out.durSrc!=='user'){delete out.durTried}}
     const wasWait=!String(s.body||'').trim();
     // nový text + cílová tónina = rovnou transponovat
     if(body&&out.target&&(wasWait||isImport||s.target!==out.target)){const k=out.key||M.firstChord(body);if(k)out.tr=M.diff(k,nt,out.target,nt)}
-    saveSong(out);closeDlg();open(out.id);toast(isNew||isImport?'Písnička přidána':'Uloženo');
+    saveSong(out);closeDlg();open(out.id);setTimeout(autoDur,1500);toast(isNew||isImport?'Písnička přidána':'Uloženo');
   };
   setTimeout(()=>(isNew||isImport?(isImport?ta:$('#eT')):ta).focus(),50);
 }
@@ -1109,7 +1109,7 @@ function startScroll(){
   if(delay>0){let n=delay;const cd=$('#cd');cd.textContent=n;cd.classList.add('show');cdT=setInterval(()=>{n--;if(!playing){clearInterval(cdT);return}if(n<=0){clearInterval(cdT);cd.classList.remove('show');go()}else cd.textContent=n},1000)}else go();
 }
 $('#pPlay').onclick=()=>playing?stopScroll():startScroll();
-let durT;$('#pDur').oninput=()=>{const s=cur();if(!s)return;const v=+$('#pDur').value;$('#pTime').textContent=mmss(0)+' / '+mmss(v);if(playing){stopScroll();startScroll()}clearTimeout(durT);durT=setTimeout(()=>{const c=cur();if(c&&c.dur!==v)saveSong(Object.assign({},c,{dur:v}))},700)};
+let durT;$('#pDur').oninput=()=>{const s=cur();if(!s)return;const v=+$('#pDur').value;$('#pTime').textContent=mmss(0)+' / '+mmss(v);if(playing){stopScroll();startScroll()}clearTimeout(durT);durT=setTimeout(()=>{const c=cur();if(c&&c.dur!==v)saveSong(Object.assign({},c,{dur:v,durSrc:'user'}))},700)};
 $('#pDelay').onchange=()=>{const s=cur();if(s)saveSong(Object.assign({},s,{delay:+$('#pDelay').value}))};
 document.addEventListener('keydown',e=>{if(e.target.closest('input,textarea,select')||scrim.classList.contains('show'))return;if(e.code==='Space'&&cur()){e.preventDefault();playing?stopScroll():startScroll()}if(e.key==='ArrowRight')$('#qNext').click();if(e.key==='ArrowLeft')$('#qPrev').click()});
 
@@ -1143,6 +1143,38 @@ $('#sheet').addEventListener('click',e=>{
   if(c&&c.textContent.trim()&&s&&!tunerOn){e.stopPropagation();const name=c.textContent.trim();const sh=M.shape(name.split(/\s+/)[0],0,ui.nt);
     showMenu(c,`<div class="dg" style="display:flex;align-items:center;gap:12px;padding:6px 10px"><div style="transform:scale(1.35);transform-origin:left center;margin-right:26px">${diag(sh)}</div><span style="font-size:22px">${esc(name)}</span></div>`);menu.style.width='220px';return}
   const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;if(k==='imp')editor(null,true);if(k==='new')editor(null,false);if(k==='tuner')openTuner();if(k==='fill'){fillSong();return}if(k==='lib'){e.stopPropagation();$('#side').classList.add('open')}if(k==='paste'){const s=cur();s&&editor(s,true)}if(k==='skip'){const n=nextWait(S.cur);n?open(n.id):toast('Žádná další čekající písnička')}});
+/* ---- automatická délka písniček (Apple Music / iTunes, jen aplikace v telefonu) ---- */
+const SEED_DUR={'s-crazytrain':290,'s-tearsdragon':380,'s-fadetoblack':410,'s-hudsonsky':240,'s-dumuslunce':240,'s-wellerman':150};
+const needDur=s=>s&&s.title&&s.durSrc!=='user'&&s.durSrc!=='auto'&&(!s.dur||SEED_DUR[s.id]===s.dur)&&(!s.durTried||Date.now()-s.durTried>30*864e5);
+function itunes(term){return new Promise(res=>{const cb='__it'+Math.random().toString(36).slice(2);const sc=document.createElement('script');const t=setTimeout(()=>done(null),9000);
+  function done(v){clearTimeout(t);try{delete window[cb]}catch(e){window[cb]=undefined}sc.remove();res(v)}
+  window[cb]=d=>done(d);sc.onerror=()=>done(null);
+  sc.src='https://itunes.apple.com/search?entity=song&limit=15&country=CZ&callback='+cb+'&term='+encodeURIComponent(term);document.head.appendChild(sc)})}
+const nk=s=>N(s).replace(/\(.*?\)|\[.*?\]|feat\..*$|ft\..*$/g,' ').replace(/[^a-z0-9]+/g,' ').trim();
+function dice(a,b){const g=x=>{const m=new Map();for(let i=0;i<x.length-1;i++){const k=x.slice(i,i+2);m.set(k,(m.get(k)||0)+1)}return m};const A=g(a),B=g(b);let n=0,ta=0,tb=0;A.forEach(v=>ta+=v);B.forEach(v=>tb+=v);A.forEach((v,k)=>n+=Math.min(v,B.get(k)||0));return ta+tb?2*n/(ta+tb):0}
+function pickTrack(s,list){
+  const t=nk(s.title),a=nk(s.artist||'');let best=null,bs=0;
+  for(const r of list||[]){if(!r.trackTimeMillis)continue;const rt=nk(r.trackName),ra=nk(r.artistName);
+    let sc=0;if(rt===t)sc+=10;else if(dice(rt,t)>=.72)sc+=8;else if(rt.startsWith(t)||t.startsWith(rt))sc+=6;else continue;
+    if(a){const aw=a.split(' ').filter(w=>w.length>2);const hit=aw.filter(w=>ra.includes(w)).length;if(hit)sc+=4+hit;else sc-=8}
+    if(/live|naživo|remix|karaoke|instrumental/i.test(r.trackName+' '+(r.collectionName||'')))sc-=3;
+    if(sc>bs){bs=sc;best=r}}
+  return bs>=(a?12:10)?best:null}
+let durBusy=false;
+async function autoDur(){
+  if(!window.PAPAJA_PWA||durBusy||!navigator.onLine)return;durBusy=true;
+  try{for(const s0 of [...S.songs.values()].filter(needDur)){
+    if(!navigator.onLine||document.visibilityState!=='visible')break;
+    const s=S.songs.get(s0.id);if(!needDur(s))continue;
+    let d=await itunes((s.artist?s.artist+' ':'')+s.title),tr=pickTrack(s,d&&d.results);
+    if(!tr&&s.artist){d=await itunes(s.title);tr=pickTrack(s,d&&d.results)}
+    const c=S.songs.get(s.id);if(!c||c.durSrc==='user')continue;
+    if(tr)saveSong(Object.assign({},c,{dur:Math.round(tr.trackTimeMillis/1000),durSrc:'auto',durTried:Date.now()}));
+    else saveSong(Object.assign({},c,{durTried:Date.now()}));
+    if(S.cur===c.id&&!playing&&!editing)renderSong(true);
+    await new Promise(r=>setTimeout(r,3200));
+  }}finally{durBusy=false}}
+setTimeout(autoDur,4000);setInterval(autoDur,120000);addEventListener('online',()=>setTimeout(autoDur,3000));
 /* ---- ladička ---- */
 let tunerOn=false;
 const TUN={std:['Standard',[40,45,50,55,59,64]],dropD:['Drop D',[38,45,50,55,59,64]],half:['O půltón níž (Eb)',[39,44,49,54,58,63]],full:['O celý tón níž (D)',[38,43,48,53,57,62]],dadgad:['DADGAD',[38,45,50,55,57,62]],openG:['Open G',[38,43,50,55,59,62]],openD:['Open D',[38,45,50,54,57,62]],openE:['Open E',[40,47,52,56,59,64]],dropC:['Drop C',[36,43,48,53,57,62]]};
