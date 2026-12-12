@@ -108,6 +108,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke
     <button class="chip" data-f="unplayed">Neodehrané</button>
     <button class="chip" data-f="wait">Čeká na text</button>
     <button class="chip" data-f="fix">Potřeba upravit</button>
+    <button class="chip" data-f="ready">Ready to play</button>
     <select id="sort" aria-label="Řazení">
       <option value="title">Název A–Z</option><option value="artist">Podle interpreta</option><option value="new">Nově přidané</option><option value="plays">Nejhranější</option>
     </select>
@@ -127,6 +128,8 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .ib:hover{background:var(--line)}
 .ib.on{color:var(--pap2)}
 #bFix.on{color:#fff;background:#c62f2f}
+#bReady.on{color:#fff;background:#2e9e5b}
+.it .rdy{font-size:11px;font-weight:800;color:#fff;background:#2e9e5b;border-radius:50%;width:20px;height:20px;display:grid;place-items:center;flex:none}
 .it .fix{font-size:12px;font-weight:800;color:#fff;background:#c62f2f;border-radius:50%;width:20px;height:20px;display:grid;place-items:center;flex:none}
 .ib:disabled{opacity:.35;cursor:default}
 .tp{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:10px;flex:none}
@@ -150,6 +153,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke
     </div>
     <span class="qnav" id="qnav"><button class="ib" id="qPrev" aria-label="Předchozí ve frontě"><svg class="i"><use href="#i-prev"/></svg></button><span id="qPos"></span><button class="ib" id="qNext" aria-label="Další ve frontě"><svg class="i"><use href="#i-next"/></svg></button></span>
     <span class="grow"></span>
+    <button class="ib" id="bReady" aria-label="Ready to play" title="Prošel jsem ji – hratelná mezi lidmi"><svg class="i"><use href="#i-check"/></svg><span class="lbl">Ready</span></button>
     <button class="ib" id="bFix" aria-label="Označit k úpravě" title="Písnička nesedí – podívat se později"><b style="font-size:20px;line-height:1">!</b><span class="lbl">K úpravě</span></button>
     <button class="ib" id="bQueue"><svg class="i"><use href="#i-queue"/></svg><span class="lbl" id="bQueueL">Do fronty</span></button>
     <button class="ib" id="bPl"><svg class="i"><use href="#i-list"/></svg><span class="lbl">Do playlistu</span></button>
@@ -598,7 +602,54 @@ const M = (() => {
     });
     return { body: out.join('\n\n'), verses, refs };
   }
-  return { info, shape, quality, fillChords, mapLine,
+  /* --- rozdělení souvislého bloku na sloky a refrény --- */
+  function isBlocky(body) {
+    const b = String(body || '').replace(/\r/g, '').trim();
+    const blocks = b.split(/\n\s*\n/).filter(x => x.trim());
+    const lyr = b.split('\n').filter(l => l.replace(/\[[^\]]*\]/g, '').replace(LAB, '').trim()).length;
+    return blocks.length <= 2 && lyr >= 8;
+  }
+  function splitStanzas(body) {
+    const raw = String(body || '').replace(/\r/g, '').split('\n').filter(l => l.trim());
+    const lines = raw.map(l => { const m = LAB.exec(l); return m && !/^\[/.test(l) ? l.slice(m[0].length) : l; }); // staré popisky pryč
+    const sig = lines.map(l => (l.match(/\[([^\]]+)\]/g) || []).join(''));
+    const txt = lines.map(l => norm(l));
+    const isLyr = i => !!txt[i];
+    const first = lines.findIndex((l, i) => sig[i] && isLyr(i));
+    if (first < 0) return null;
+    // perioda podle akordů
+    let best = 0, bp = 0;
+    for (let p = 2; p <= 8; p++) {
+      let ok = 0, n = 0;
+      for (let i = first; i + p < lines.length; i++) if (sig[i] && sig[i + p]) { n++; if (sig[i] === sig[i + p]) ok++; }
+      const r = n >= p ? ok / n : 0;
+      if (r > best + 0.08) { best = r; bp = p; }
+    }
+    let p = bp && best >= 0.55 ? bp : 4;
+    if (p < 4 && lines.length >= 16) p *= 2;
+    // kousky po p řádcích
+    const chunks = [];
+    if (first > 0) chunks.push({ s: 0, e: first, intro: true });
+    for (let i = first; i < lines.length; i += p) chunks.push({ s: i, e: Math.min(lines.length, i + p) });
+    // refrén = kousek, jehož text se jinde opakuje
+    const key = c => txt.slice(c.s, c.e).filter(Boolean);
+    const sim = (a, b) => { const A = key(a), B = key(b); if (!A.length || !B.length) return 0; const set = new Set(B); return A.filter(x => set.has(x)).length / Math.max(A.length, B.length); };
+    chunks.forEach((c, i) => { if (c.intro) return; c.ref = chunks.some((d, j) => j !== i && !d.intro && sim(c, d) >= 0.6); });
+    // kousek, kde se opakuje sám v sobě (např. 4× stejný řádek), je taky refrén
+    chunks.forEach(c => { if (c.intro || c.ref) return; const k = key(c); if (k.length >= 3 && new Set(k).size <= k.length / 2) c.ref = true; });
+    // spoj sousední refrény
+    const merged = [];
+    for (const c of chunks) { const l = merged[merged.length - 1]; if (l && l.ref && c.ref && !l.intro) l.e = c.e; else merged.push(Object.assign({}, c)); }
+    let vn = 0, refs = 0, verses = 0;
+    const out = merged.map(c => {
+      const ls = lines.slice(c.s, c.e);
+      if (c.intro) return ls.join('\n');
+      if (c.ref) { refs++; ls[0] = 'R: ' + ls[0]; } else { vn++; verses++; ls[0] = vn + '. ' + ls[0]; }
+      return ls.join('\n');
+    });
+    return { body: out.join('\n\n'), verses, refs, period: p };
+  }
+  return { info, shape, quality, fillChords, mapLine, isBlocky, splitStanzas,
     chord, all, toInline, toOver, toChordPro, isChordLine, keyOf, firstChord, diff, guessNt, LAB, CZ, INT };
 })();
 if (typeof module !== 'undefined') module.exports = M;
@@ -735,7 +786,7 @@ const capoTxt=s=>s.capo?('Kapo '+s.capo):'';
 /* ---- seznam vlevo ---- */
 function songItem(s,extra=''){
   const k=shownKey(s);
-  return `<button class="it${s.id===S.cur?' on':''}" data-open="${esc(s.id)}"><span class="tx"><span class="t">${esc(s.title||'Bez názvu')}</span><span class="a">${esc(s.artist||'—')}</span></span>${s.fix?'<span class="fix" title="Potřeba upravit">!</span>':''}${isWait(s)?'<span class="wait">čeká</span>':k?`<span class="k">${esc(k)}</span>`:''}${extra}</button>`;
+  return `<button class="it${s.id===S.cur?' on':''}" data-open="${esc(s.id)}"><span class="tx"><span class="t">${esc(s.title||'Bez názvu')}</span><span class="a">${esc(s.artist||'—')}</span></span>${s.fix?'<span class="fix" title="Potřeba upravit">!</span>':s.ready?'<span class="rdy" title="Ready to play">✓</span>':''}${isWait(s)?'<span class="wait">čeká</span>':k?`<span class="k">${esc(k)}</span>`:''}${extra}</button>`;
 }
 function filtered(){
   const q=N(S.q);let a=[...S.songs.values()];
@@ -743,6 +794,7 @@ function filtered(){
   if(ui.f==='unplayed')a=a.filter(s=>!s.plays);
   if(ui.f==='wait')a=a.filter(isWait);
   if(ui.f==='fix')a=a.filter(s=>s.fix);
+  if(ui.f==='ready')a=a.filter(s=>s.ready);
   const so=ui.sort;
   a.sort(so==='artist'?(x,y)=>cmp(x.artist,y.artist)||cmp(x.title,y.title):so==='new'?(x,y)=>(y.created||0)-(x.created||0):so==='plays'?(x,y)=>(y.plays||0)-(x.plays||0)||cmp(x.title,y.title):(x,y)=>cmp(x.title,y.title));
   return a;
@@ -872,11 +924,12 @@ function renderSong(keep){
   if(!s){sh.innerHTML=welcome();updBar();return}
   const k=shownKey(s);
   const tk=s.target?M.keyOf(s.target,0,s.nt||'cz',ui.nt):'';
-  let h=`<div class="sh"><h1>${esc(s.title||'Bez názvu')}</h1><div class="meta"><b>${esc(s.artist||'')}</b>${k?`<span class="pill or">Tónina ${esc(k)}</span>`:''}${s.capo?`<span class="pill">${esc(capoTxt(s))}</span>`:''}${s.tr?`<span class="pill">transponováno ${s.tr>0?'+':''}${s.tr}</span>`:''}${s.dur?`<span title="${s.durSrc==='auto'?'délka podle Apple Music':''}">${mmss(s.dur)}${s.durSrc==='auto'?' ♪':''}</span>`:''}<span>${s.plays?'zahráno '+s.plays+'×':'zatím nehráno'}</span></div></div>`;
+  let h=`<div class="sh"><h1>${esc(s.title||'Bez názvu')}</h1><div class="meta"><b>${esc(s.artist||'')}</b>${k?`<span class="pill or">Tónina ${esc(k)}</span>`:''}${s.ready?'<span class="pill" style="background:#2e9e5b;color:#fff">✓ Ready to play</span>':''}${s.capo?`<span class="pill">${esc(capoTxt(s))}</span>`:''}${s.tr?`<span class="pill">transponováno ${s.tr>0?'+':''}${s.tr}</span>`:''}${s.dur?`<span title="${s.durSrc==='auto'?'délka podle Apple Music':''}">${mmss(s.dur)}${s.durSrc==='auto'?' ♪':''}</span>`:''}<span>${s.plays?'zahráno '+s.plays+'×':'zatím nehráno'}</span></div></div>`;
   if(s.fix)h+=`<div class="note" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#c62f2f14;border-color:#c62f2f55"><span style="flex:1;min-width:200px"><b style="color:#c62f2f">! Potřeba upravit</b> – označil sis, že písnička úplně nesedí.</span><button class="b-pap" data-act="fixed" style="background:#2e9e5b">Opraveno</button><button class="b-pap" data-act="fixedit">Upravit teď</button></div>`;
   if(s.notes)h+=`<div class="note"><p>${esc(s.notes)}</p></div>`;
   if(ui.diag&&!isWait(s)){const seen=new Set();const L=[];String(s.body).replace(/\[([^\]]*)\]/g,(_,c)=>{c.split(/\s+/).forEach(x=>{if(!x||!M.info(x,0,s.nt||'cz'))return;const n=M.all(x,s.tr||0,s.nt||'cz',ui.nt).replace(/^\(|\)$/g,'');if(!seen.has(n)){seen.add(n);L.push([n,x])}})});
     if(L.length)h+=`<div class="dgs">${L.map(([n,x])=>`<div class="dg">${diag(M.shape(x,s.tr||0,s.nt||'cz'))}${esc(n)}</div>`).join('')}</div>`}
+  if(!isWait(s)&&M.isBlocky(s.body)&&M.splitStanzas(s.body))h+=`<div class="note" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span style="flex:1;min-width:200px">Text je jeden souvislý blok bez slok a refrénů.</span><button class="b-pap" data-act="split">Rozdělit na sloky</button></div>`;
   if(!isWait(s)){const fc=M.fillChords(s.body);if(fc.verses+fc.refs)h+=`<div class="note" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span style="flex:1;min-width:200px">${fc.verses?fc.verses+(fc.verses===1?' sloka':fc.verses<5?' sloky':' slok'):''}${fc.verses&&fc.refs?' a ':''}${fc.refs?fc.refs+(fc.refs===1?' refrén':fc.refs<5?' refrény':' refrénů'):''} bez akordů.</span><button class="b-pap" data-act="fill">Doplnit akordy</button></div>`}
   if(isWait(s)){
     const q=encodeURIComponent('akordy '+(s.title||'')+' '+(s.artist||''));
@@ -893,9 +946,9 @@ function renderSong(keep){
 }
 function updBar(){
   const s=cur();const dis=!s;
-  ['tDown','tUp','tVal','bFix','bQueue','bPl','bEdit','bDel','pPlay'].forEach(id=>$('#'+id).disabled=dis);
+  ['tDown','tUp','tVal','bReady','bFix','bQueue','bPl','bEdit','bDel','pPlay'].forEach(id=>$('#'+id).disabled=dis);
   $('#tVal').textContent=s?((s.tr||0)>0?'+':'')+(s.tr||0):'+0';
-  $('#bFix').classList.toggle('on',!!(s&&s.fix));
+  $('#bFix').classList.toggle('on',!!(s&&s.fix));$('#bReady').classList.toggle('on',!!(s&&s.ready));
   const inQ=s&&S.queue.includes(s.id);
   $('#bQueue').classList.toggle('on',!!inQ);$('#bQueueL').textContent=inQ?'Ve frontě':'Do fronty';
   const qi=s?S.queue.indexOf(s.id):-1;
@@ -911,7 +964,9 @@ function transp(d){const s=cur();if(!s)return;s.tr=d===0?0:(((s.tr||0)+d+17)%12)
 $('#tDown').onclick=()=>transp(-1);$('#tUp').onclick=()=>transp(1);$('#tVal').onclick=()=>transp(0);
 
 /* ---- fronta ---- */
-function setFix(v){const s=cur();if(!s)return;saveSong(Object.assign({},s,{fix:v||undefined,fixAt:v?Date.now():undefined}));renderSong(true);toast(v?'Označeno – najdeš to ve filtru Potřeba upravit':'Značka odebrána')}
+function setReady(v){const s=cur();if(!s)return;saveSong(Object.assign({},s,{ready:v||undefined,fix:v?undefined:s.fix}));renderSong(true);toast(v?'✓ Ready to play':'Odznak Ready odebrán')}
+$('#bReady').onclick=()=>{const s=cur();s&&setReady(!s.ready)};
+function setFix(v){const s=cur();if(!s)return;saveSong(Object.assign({},s,{fix:v||undefined,fixAt:v?Date.now():undefined,ready:v?undefined:s.ready}));renderSong(true);toast(v?'Označeno – najdeš to ve filtru Potřeba upravit':'Značka odebrána')}
 $('#bFix').onclick=()=>{const s=cur();s&&setFix(!s.fix)};
 $('#bQueue').onclick=()=>{const s=cur();if(!s)return;const i=S.queue.indexOf(s.id);if(i>=0){S.queue.splice(i,1);toast('Odebráno z fronty')}else{S.queue.push(s.id);toast('Přidáno do fronty ('+S.queue.length+')')}saveQueue()};
 $('#qPrev').onclick=()=>{const i=S.queue.indexOf(S.cur);if(i>0)open(S.queue[i-1])};
@@ -936,12 +991,15 @@ $('#bMore').onclick=e=>{e.stopPropagation();if(menu.classList.contains('show')){
   <button class="mi" data-m="cols"><span>Rozložení</span><span class="r">${ui.cols===2?'2 sloupce':'1 sloupec'}</span></button>
   <button class="mi" data-m="nt"><span>Zápis akordů</span><span class="r">${ui.nt==='cz'?'český (Ami, H)':'mezinárodní (Am, B)'}</span></button>
   <button class="mi" data-m="fs"><span>Celá obrazovka</span></button>
+  <button class="mi" data-m="splitall"><span>Rozdělit všechny souvislé písničky</span><span class="r">${[...S.songs.values()].filter(x=>!isWait(x)&&M.isBlocky(x.body)).length}</span></button>
   <button class="mi" data-m="bak"><span>Záloha – zkopírovat vše</span><span class="r">${S.songs.size}</span></button>
   <button class="mi" data-m="rest"><span>Obnovit ze zálohy</span></button>
   ${window.PAPAJA_PWA?'<button class="mi" data-m="acc"><span>Účet a synchronizace</span></button>':''}
   ${s?`<div class="mh">Písnička</div>
   <button class="mi" data-m="played"><span>Označit jako zahranou</span><span class="r">${s.plays||0}×</span></button>
   <button class="mi" data-m="fill"><span>Doplnit akordy</span></button>
+  <button class="mi" data-m="split"><span>Rozdělit na sloky</span></button>
+  ${s.prevBody?'<button class="mi" data-m="unsplit"><span>Vrátit původní text</span></button>':''}
   <button class="mi" data-m="bake" ${s.tr?'':'disabled style="opacity:.4"'}><span>Zapsat transpozici natrvalo</span></button>
   <button class="mi" data-m="dup"><span>Duplikovat (vlastní verze)</span></button>
   <button class="mi" data-m="cpt"><span>Kopírovat text s akordy</span></button>
@@ -955,6 +1013,7 @@ menu.addEventListener('click',async e=>{
   hideMenu();
   if(m==='ch'){ui.chords=!ui.chords;saveUi();renderSong(true)}
   if(m==='bak'){exportBackup();return}
+  if(m==='splitall'){splitAll();return}
   if(m==='rest'){pickBulk();return}
   if(m==='acc'){window.accountDlg&&window.accountDlg();return}
   if(m==='diag'){ui.diag=!ui.diag;saveUi();renderSong(true)}
@@ -963,11 +1022,28 @@ menu.addEventListener('click',async e=>{
   if(m==='fs'){try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch(x){toast('Celá obrazovka tu není dostupná')}}
   if(!s)return;
   if(m==='fill'){fillSong();return}
+  if(m==='split'){splitSong();return}
+  if(m==='unsplit'){saveSong(Object.assign({},s,{body:s.prevBody,prevBody:undefined}));renderSong(true);toast('Původní text vrácen');return}
   if(m==='played'){markPlayed(s);toast('Zapsáno')}
   if(m==='bake'&&s.tr){const body=String(s.body).replace(/\[([^\]]*)\]/g,(_,c)=>'['+M.all(c,s.tr,s.nt||'cz',ui.nt)+']');const key=s.key?M.keyOf(s.key,s.tr,s.nt||'cz',ui.nt):s.key;saveSong(Object.assign({},s,{body,key,tr:0,nt:ui.nt}));renderSong(true);toast('Transpozice zapsána do textu')}
   if(m==='dup'){const n=Object.assign({},s,{id:'s'+uid(),title:s.title+' (moje verze)',created:Date.now(),plays:0});saveSong(n);open(n.id);toast('Vytvořena kopie')}
   if(m==='cpt'||m==='cpp'){const t=m==='cpt'?(s.title+' – '+s.artist+'\n\n'+M.toOver(s.body,s.tr||0,s.nt||'cz',ui.nt)):M.toChordPro(s,s.tr||0,ui.nt);try{await navigator.clipboard.writeText(t);toast('Zkopírováno do schránky')}catch(x){openDlg(`<h3>Zkopíruj ručně</h3><textarea style="width:100%;height:50vh;font:14px ui-monospace,monospace">${esc(t)}</textarea><div class="acts2"><button class="b-ghost" data-c="no">Zavřít</button></div>`);dlg.querySelector('[data-c=no]').onclick=closeDlg}}
 });
+function splitSong(){
+  const s=cur();if(!s||isWait(s))return;const r=M.splitStanzas(s.body);if(!r){toast('Tady nepoznám stavbu písničky – rozděl ji v editoru prázdnými řádky.');return}
+  const before=s.body;saveSong(Object.assign({},s,{body:r.body,prevBody:before}));renderSong(true);
+  openDlg(`<h3>Rozděleno na sloky</h3><p>${r.verses} slok${r.refs?' a '+r.refs+'× refrén':''} (po ${r.period} řádcích podle opakování akordů). Slova ani akordy jsem neměnil, jen přidal mezery a označení. Zkontroluj to.</p><div class="acts2"><button class="b-ghost" data-c="undo">Vrátit zpět</button><button class="b-ghost" data-c="ed">Upravit</button><button class="b-pap" data-c="no">Hotovo</button></div>`);
+  dlg.querySelector('[data-c=no]').onclick=closeDlg;
+  dlg.querySelector('[data-c=undo]').onclick=()=>{const c=cur();closeDlg();if(c){saveSong(Object.assign({},c,{body:before,prevBody:undefined}));renderSong(true);toast('Vráceno')}};
+  dlg.querySelector('[data-c=ed]').onclick=()=>{closeDlg();const c=cur();c&&editor(c,false)};
+}
+function splitAll(){
+  const list=[...S.songs.values()].filter(x=>!isWait(x)&&M.isBlocky(x.body));let n=0;const bad=[];
+  for(const s of list){const r=M.splitStanzas(s.body);if(r){saveSong(Object.assign({},s,{body:r.body,prevBody:s.body,fix:true}));n++}else bad.push(s.title)}
+  renderList();renderSong(true);
+  openDlg(`<h3>Rozděleno</h3><p><b>${n}</b> písniček rozděleno na sloky a označeno <b style="color:#c62f2f">!</b> ke kontrole (filtr Potřeba upravit).${bad.length?' Nepoznal jsem stavbu u: '+bad.map(esc).join(', ')+'.':''} Původní text zůstává uložený – v každé písničce ho vrátíš přes ⋯ → Vrátit původní text.</p><div class="acts2"><button class="b-pap" data-c="no">OK</button></div>`);
+  dlg.querySelector('[data-c=no]').onclick=closeDlg;
+}
 function fillSong(){
   const s=cur();if(!s||isWait(s))return;const before=s.body;const r=M.fillChords(before);
   if(!(r.verses+r.refs)){toast('Nenašel jsem sloku ani refrén, kam doplnit akordy – chybí vzor s akordy.');return}
@@ -1157,7 +1233,7 @@ $('#sheet').addEventListener('click',e=>{
   const c=e.target.closest('.ch');const s=cur();
   if(c&&c.textContent.trim()&&s&&!tunerOn){e.stopPropagation();const name=c.textContent.trim();const sh=M.shape(name.split(/\s+/)[0],0,ui.nt);
     showMenu(c,`<div class="dg" style="display:flex;align-items:center;gap:12px;padding:6px 10px"><div style="transform:scale(1.35);transform-origin:left center;margin-right:26px">${diag(sh)}</div><span style="font-size:22px">${esc(name)}</span></div>`);menu.style.width='220px';return}
-  const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;if(k==='imp')editor(null,true);if(k==='new')editor(null,false);if(k==='tuner')openTuner();if(k==='fill'){fillSong();return}if(k==='fixed'){setFix(false);return}if(k==='fixedit'){const c=cur();c&&editor(c,false);return}if(k==='lib'){e.stopPropagation();$('#side').classList.add('open')}if(k==='paste'){const s=cur();s&&editor(s,true)}if(k==='skip'){const n=nextWait(S.cur);n?open(n.id):toast('Žádná další čekající písnička')}});
+  const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;if(k==='imp')editor(null,true);if(k==='new')editor(null,false);if(k==='tuner')openTuner();if(k==='split'){splitSong();return}if(k==='fill'){fillSong();return}if(k==='fixed'){setFix(false);return}if(k==='fixedit'){const c=cur();c&&editor(c,false);return}if(k==='lib'){e.stopPropagation();$('#side').classList.add('open')}if(k==='paste'){const s=cur();s&&editor(s,true)}if(k==='skip'){const n=nextWait(S.cur);n?open(n.id):toast('Žádná další čekající písnička')}});
 /* ---- automatická délka písniček (Apple Music / iTunes, jen aplikace v telefonu) ---- */
 const SEED_DUR={'s-crazytrain':290,'s-tearsdragon':380,'s-fadetoblack':410,'s-hudsonsky':240,'s-dumuslunce':240,'s-wellerman':150};
 const needDur=s=>s&&s.title&&s.durSrc!=='user'&&s.durSrc!=='auto'&&(!s.dur||SEED_DUR[s.id]===s.dur)&&(!s.durTried||Date.now()-s.durTried>30*864e5);
