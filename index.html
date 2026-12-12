@@ -107,6 +107,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke
     <button class="chip on" data-f="all">Vše</button>
     <button class="chip" data-f="unplayed">Neodehrané</button>
     <button class="chip" data-f="wait">Čeká na text</button>
+    <button class="chip" data-f="fix">Potřeba upravit</button>
     <select id="sort" aria-label="Řazení">
       <option value="title">Název A–Z</option><option value="artist">Podle interpreta</option><option value="new">Nově přidané</option><option value="plays">Nejhranější</option>
     </select>
@@ -125,6 +126,8 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .ib{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:44px;height:44px;padding:0 10px;border-radius:10px;color:var(--ink);font-weight:600;font-size:14px;white-space:nowrap;flex:none}
 .ib:hover{background:var(--line)}
 .ib.on{color:var(--pap2)}
+#bFix.on{color:#fff;background:#c62f2f}
+.it .fix{font-size:12px;font-weight:800;color:#fff;background:#c62f2f;border-radius:50%;width:20px;height:20px;display:grid;place-items:center;flex:none}
 .ib:disabled{opacity:.35;cursor:default}
 .tp{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:10px;flex:none}
 .tp .ib{min-width:38px;height:40px;padding:0 8px}
@@ -147,6 +150,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke
     </div>
     <span class="qnav" id="qnav"><button class="ib" id="qPrev" aria-label="Předchozí ve frontě"><svg class="i"><use href="#i-prev"/></svg></button><span id="qPos"></span><button class="ib" id="qNext" aria-label="Další ve frontě"><svg class="i"><use href="#i-next"/></svg></button></span>
     <span class="grow"></span>
+    <button class="ib" id="bFix" aria-label="Označit k úpravě" title="Písnička nesedí – podívat se později"><b style="font-size:20px;line-height:1">!</b><span class="lbl">K úpravě</span></button>
     <button class="ib" id="bQueue"><svg class="i"><use href="#i-queue"/></svg><span class="lbl" id="bQueueL">Do fronty</span></button>
     <button class="ib" id="bPl"><svg class="i"><use href="#i-list"/></svg><span class="lbl">Do playlistu</span></button>
     <button class="ib" id="bEdit"><svg class="i"><use href="#i-edit"/></svg><span class="lbl">Upravit</span></button>
@@ -731,13 +735,14 @@ const capoTxt=s=>s.capo?('Kapo '+s.capo):'';
 /* ---- seznam vlevo ---- */
 function songItem(s,extra=''){
   const k=shownKey(s);
-  return `<button class="it${s.id===S.cur?' on':''}" data-open="${esc(s.id)}"><span class="tx"><span class="t">${esc(s.title||'Bez názvu')}</span><span class="a">${esc(s.artist||'—')}</span></span>${isWait(s)?'<span class="wait">čeká</span>':k?`<span class="k">${esc(k)}</span>`:''}${extra}</button>`;
+  return `<button class="it${s.id===S.cur?' on':''}" data-open="${esc(s.id)}"><span class="tx"><span class="t">${esc(s.title||'Bez názvu')}</span><span class="a">${esc(s.artist||'—')}</span></span>${s.fix?'<span class="fix" title="Potřeba upravit">!</span>':''}${isWait(s)?'<span class="wait">čeká</span>':k?`<span class="k">${esc(k)}</span>`:''}${extra}</button>`;
 }
 function filtered(){
   const q=N(S.q);let a=[...S.songs.values()];
   if(q)a=a.filter(s=>N(s.title+' '+s.artist).includes(q)||N(String(s.body||'').replace(/\[[^\]]*\]/g,'')).includes(q));
   if(ui.f==='unplayed')a=a.filter(s=>!s.plays);
   if(ui.f==='wait')a=a.filter(isWait);
+  if(ui.f==='fix')a=a.filter(s=>s.fix);
   const so=ui.sort;
   a.sort(so==='artist'?(x,y)=>cmp(x.artist,y.artist)||cmp(x.title,y.title):so==='new'?(x,y)=>(y.created||0)-(x.created||0):so==='plays'?(x,y)=>(y.plays||0)-(x.plays||0)||cmp(x.title,y.title):(x,y)=>cmp(x.title,y.title));
   return a;
@@ -868,6 +873,7 @@ function renderSong(keep){
   const k=shownKey(s);
   const tk=s.target?M.keyOf(s.target,0,s.nt||'cz',ui.nt):'';
   let h=`<div class="sh"><h1>${esc(s.title||'Bez názvu')}</h1><div class="meta"><b>${esc(s.artist||'')}</b>${k?`<span class="pill or">Tónina ${esc(k)}</span>`:''}${s.capo?`<span class="pill">${esc(capoTxt(s))}</span>`:''}${s.tr?`<span class="pill">transponováno ${s.tr>0?'+':''}${s.tr}</span>`:''}${s.dur?`<span title="${s.durSrc==='auto'?'délka podle Apple Music':''}">${mmss(s.dur)}${s.durSrc==='auto'?' ♪':''}</span>`:''}<span>${s.plays?'zahráno '+s.plays+'×':'zatím nehráno'}</span></div></div>`;
+  if(s.fix)h+=`<div class="note" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#c62f2f14;border-color:#c62f2f55"><span style="flex:1;min-width:200px"><b style="color:#c62f2f">! Potřeba upravit</b> – označil sis, že písnička úplně nesedí.</span><button class="b-pap" data-act="fixed" style="background:#2e9e5b">Opraveno</button><button class="b-pap" data-act="fixedit">Upravit teď</button></div>`;
   if(s.notes)h+=`<div class="note"><p>${esc(s.notes)}</p></div>`;
   if(ui.diag&&!isWait(s)){const seen=new Set();const L=[];String(s.body).replace(/\[([^\]]*)\]/g,(_,c)=>{c.split(/\s+/).forEach(x=>{if(!x||!M.info(x,0,s.nt||'cz'))return;const n=M.all(x,s.tr||0,s.nt||'cz',ui.nt).replace(/^\(|\)$/g,'');if(!seen.has(n)){seen.add(n);L.push([n,x])}})});
     if(L.length)h+=`<div class="dgs">${L.map(([n,x])=>`<div class="dg">${diag(M.shape(x,s.tr||0,s.nt||'cz'))}${esc(n)}</div>`).join('')}</div>`}
@@ -887,8 +893,9 @@ function renderSong(keep){
 }
 function updBar(){
   const s=cur();const dis=!s;
-  ['tDown','tUp','tVal','bQueue','bPl','bEdit','bDel','pPlay'].forEach(id=>$('#'+id).disabled=dis);
+  ['tDown','tUp','tVal','bFix','bQueue','bPl','bEdit','bDel','pPlay'].forEach(id=>$('#'+id).disabled=dis);
   $('#tVal').textContent=s?((s.tr||0)>0?'+':'')+(s.tr||0):'+0';
+  $('#bFix').classList.toggle('on',!!(s&&s.fix));
   const inQ=s&&S.queue.includes(s.id);
   $('#bQueue').classList.toggle('on',!!inQ);$('#bQueueL').textContent=inQ?'Ve frontě':'Do fronty';
   const qi=s?S.queue.indexOf(s.id):-1;
@@ -904,6 +911,8 @@ function transp(d){const s=cur();if(!s)return;s.tr=d===0?0:(((s.tr||0)+d+17)%12)
 $('#tDown').onclick=()=>transp(-1);$('#tUp').onclick=()=>transp(1);$('#tVal').onclick=()=>transp(0);
 
 /* ---- fronta ---- */
+function setFix(v){const s=cur();if(!s)return;saveSong(Object.assign({},s,{fix:v||undefined,fixAt:v?Date.now():undefined}));renderSong(true);toast(v?'Označeno – najdeš to ve filtru Potřeba upravit':'Značka odebrána')}
+$('#bFix').onclick=()=>{const s=cur();s&&setFix(!s.fix)};
 $('#bQueue').onclick=()=>{const s=cur();if(!s)return;const i=S.queue.indexOf(s.id);if(i>=0){S.queue.splice(i,1);toast('Odebráno z fronty')}else{S.queue.push(s.id);toast('Přidáno do fronty ('+S.queue.length+')')}saveQueue()};
 $('#qPrev').onclick=()=>{const i=S.queue.indexOf(S.cur);if(i>0)open(S.queue[i-1])};
 $('#qNext').onclick=()=>{const i=S.queue.indexOf(S.cur);if(i>=0&&i<S.queue.length-1)open(S.queue[i+1])};
@@ -1148,7 +1157,7 @@ $('#sheet').addEventListener('click',e=>{
   const c=e.target.closest('.ch');const s=cur();
   if(c&&c.textContent.trim()&&s&&!tunerOn){e.stopPropagation();const name=c.textContent.trim();const sh=M.shape(name.split(/\s+/)[0],0,ui.nt);
     showMenu(c,`<div class="dg" style="display:flex;align-items:center;gap:12px;padding:6px 10px"><div style="transform:scale(1.35);transform-origin:left center;margin-right:26px">${diag(sh)}</div><span style="font-size:22px">${esc(name)}</span></div>`);menu.style.width='220px';return}
-  const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;if(k==='imp')editor(null,true);if(k==='new')editor(null,false);if(k==='tuner')openTuner();if(k==='fill'){fillSong();return}if(k==='lib'){e.stopPropagation();$('#side').classList.add('open')}if(k==='paste'){const s=cur();s&&editor(s,true)}if(k==='skip'){const n=nextWait(S.cur);n?open(n.id):toast('Žádná další čekající písnička')}});
+  const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;if(k==='imp')editor(null,true);if(k==='new')editor(null,false);if(k==='tuner')openTuner();if(k==='fill'){fillSong();return}if(k==='fixed'){setFix(false);return}if(k==='fixedit'){const c=cur();c&&editor(c,false);return}if(k==='lib'){e.stopPropagation();$('#side').classList.add('open')}if(k==='paste'){const s=cur();s&&editor(s,true)}if(k==='skip'){const n=nextWait(S.cur);n?open(n.id):toast('Žádná další čekající písnička')}});
 /* ---- automatická délka písniček (Apple Music / iTunes, jen aplikace v telefonu) ---- */
 const SEED_DUR={'s-crazytrain':290,'s-tearsdragon':380,'s-fadetoblack':410,'s-hudsonsky':240,'s-dumuslunce':240,'s-wellerman':150};
 const needDur=s=>s&&s.title&&s.durSrc!=='user'&&s.durSrc!=='auto'&&(!s.dur||SEED_DUR[s.id]===s.dur)&&(!s.durTried||Date.now()-s.durTried>30*864e5);
