@@ -1099,17 +1099,23 @@ const pane=$('#pane');let playing=false,raf=0,acc=0,last=0,cdT=0,elapsed=0;
 function setIco(p){$('#pIco').innerHTML=`<use href="#i-${p?'pause':'play'}"/>`;$('#pPlay').setAttribute('aria-label',p?'Zastavit posun':'Spustit posun')}
 function stopScroll(){playing=false;cancelAnimationFrame(raf);clearInterval(cdT);$('#cd').classList.remove('show');setIco(false);relWake()}
 let wl=null;async function getWake(){try{wl=await navigator.wakeLock.request('screen')}catch(e){wl=null}}function relWake(){try{wl&&wl.release()}catch(e){}wl=null}
+function askDur(s,v){
+  if(!s||v===(s.dur||180)){toast('Dohráno – zapsáno jako zahraná');return}
+  openDlg(`<h3>Uložit délku autoscrollu?</h3><p>Písničku jsi dohrál s délkou <b>${mmss(v)}</b> (uloženo je ${mmss(s.dur||180)}). Mám si tuhle délku u „${esc(s.title)}“ zapamatovat?</p><div class="acts2"><button class="b-ghost" data-c="no">Ne</button><button class="b-pap" data-c="yes">Ano, uložit</button></div>`);
+  dlg.querySelector('[data-c=no]').onclick=()=>{closeDlg();updBar()};
+  dlg.querySelector('[data-c=yes]').onclick=()=>{closeDlg();const c=S.songs.get(s.id);if(c){saveSong(Object.assign({},c,{dur:v,durSrc:'user'}));if(S.cur===c.id)renderSong(true);toast('Délka '+mmss(v)+' uložena')}};
+}
 function startScroll(){
   const s=cur();if(!s||isWait(s))return;playing=true;setIco(true);getWake();
   const dur=+$('#pDur').value,delay=pane.scrollTop<5?+$('#pDelay').value:0;
   const go=()=>{acc=pane.scrollTop;last=performance.now();const max=pane.scrollHeight-pane.clientHeight;const speed=max/Math.max(10,dur-(s.delay??10)*0)/1;elapsed=pane.scrollTop/Math.max(1,max)*dur;
     const step=t=>{if(!playing)return;const dt=(t-last)/1000;last=t;if(Math.abs(pane.scrollTop-Math.round(acc))>3)acc=pane.scrollTop;acc+=speed*dt;elapsed+=dt;pane.scrollTop=acc;$('#pTime').textContent=mmss(elapsed)+' / '+mmss(dur);
-      if(acc>=max-1){stopScroll();markPlayed(cur());toast('Dohráno – zapsáno jako zahraná');return}raf=requestAnimationFrame(step)};
+      if(acc>=max-1){stopScroll();const c=cur();markPlayed(c);askDur(c,dur);return}raf=requestAnimationFrame(step)};
     raf=requestAnimationFrame(step)};
   if(delay>0){let n=delay;const cd=$('#cd');cd.textContent=n;cd.classList.add('show');cdT=setInterval(()=>{n--;if(!playing){clearInterval(cdT);return}if(n<=0){clearInterval(cdT);cd.classList.remove('show');go()}else cd.textContent=n},1000)}else go();
 }
 $('#pPlay').onclick=()=>playing?stopScroll():startScroll();
-let durT;$('#pDur').oninput=()=>{const s=cur();if(!s)return;const v=+$('#pDur').value;$('#pTime').textContent=mmss(0)+' / '+mmss(v);if(playing){stopScroll();startScroll()}clearTimeout(durT);durT=setTimeout(()=>{const c=cur();if(c&&c.dur!==v)saveSong(Object.assign({},c,{dur:v,durSrc:'user'}))},700)};
+let durT;$('#pDur').oninput=()=>{const s=cur();if(!s)return;const v=+$('#pDur').value;$('#pTime').textContent=mmss(0)+' / '+mmss(v);if(playing){stopScroll();startScroll()}};
 $('#pDelay').onchange=()=>{const s=cur();if(s)saveSong(Object.assign({},s,{delay:+$('#pDelay').value}))};
 document.addEventListener('keydown',e=>{if(e.target.closest('input,textarea,select')||scrim.classList.contains('show'))return;if(e.code==='Space'&&cur()){e.preventDefault();playing?stopScroll():startScroll()}if(e.key==='ArrowRight')$('#qNext').click();if(e.key==='ArrowLeft')$('#qPrev').click()});
 
